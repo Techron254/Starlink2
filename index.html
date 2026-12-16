@@ -1144,7 +1144,7 @@
       font-weight: 700;
       cursor: pointer;
       transition: var(--ease);
-      flex-shrink: 0;
+      flex: 1 1 100%;
     }
     .stk-send:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(34, 211, 238, 0.3); }
     .stk-msg {
@@ -1476,8 +1476,8 @@
       <p class="pay-sub">Pay simply via M-Pesa</p>
       <ol class="pay-steps">
         <li>Click on the <strong>package plan</strong> that you want to buy.</li>
-        <li>Input your <strong>phone number</strong> and click <strong>Proceed</strong>.</li>
-        <li>You will receive an <strong>STK push notification</strong> on your phone — enter your M-Pesa PIN to confirm.</li>
+        <li>Input your <strong>phone number</strong> and click <strong>Pay via M-Pesa</strong>.</li>
+        <li>A prompt is sent to your phone — put in your <strong>M-Pesa PIN</strong> and accept to confirm.</li>
       </ol>
       <div class="pay-note">
         <strong>Instant activation</strong> — your service activates automatically within 5 minutes of successful payment.
@@ -1621,7 +1621,7 @@
         <label for="stkPhone">Please input your phone number for payment:</label>
         <div class="stk-row">
           <input type="tel" class="stk-input" id="stkPhone" placeholder="0712 345 678" maxlength="13" />
-          <button class="stk-send" type="button" onclick="requestPrompt()">Proceed</button>
+          <button class="stk-send" type="button" onclick="requestPrompt()">Pay Ksh — via M-Pesa</button>
         </div>
         <div class="stk-msg" id="stkMsg"></div>
       </div>
@@ -1757,6 +1757,15 @@
     let activePollInterval = null;
     const modal = document.getElementById("modal");
 
+    function getPayButtonLabel(amount) {
+      const numeric = Number(amount);
+      return `Pay Ksh ${Number.isFinite(numeric) && numeric > 0 ? numeric : "—"} via M-Pesa`;
+    }
+
+    function formatPromptSentMessage(phone, amount) {
+      return `A prompt has been sent to ${phone} for Ksh ${amount}. Please put in your PIN and accept.`;
+    }
+
     function clearActivePoll() {
       if (activePollInterval) {
         clearInterval(activePollInterval);
@@ -1771,8 +1780,13 @@
       const nameEl = document.getElementById("modal-plan-name");
       const priceEl = document.getElementById("modal-plan-price");
       const msgEl = document.getElementById("stkMsg");
+      const sendBtn = document.querySelector(".stk-send");
       if (nameEl) nameEl.textContent = plan;
       if (priceEl) priceEl.textContent = "Ksh " + price;
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = getPayButtonLabel(currentPrice);
+      }
       if (msgEl) {
         msgEl.style.color = "var(--accent)";
         msgEl.textContent = "";
@@ -1810,9 +1824,9 @@
 
       clearActivePoll();
       sendBtn.disabled = true;
-      sendBtn.textContent = "Sending...";
+      sendBtn.textContent = "Sending Prompt...";
       msg.style.color = "var(--accent)";
-      msg.textContent = `Sending M-Pesa prompt of Ksh ${currentPrice} to +${phone}...`;
+      msg.textContent = `Sending M-Pesa prompt to ${phone} for Ksh ${currentPrice}. Please wait...`;
 
       try {
         const res = await fetch("/api/stk-push", {
@@ -1831,21 +1845,21 @@
         }
 
         msg.style.color = "var(--success)";
-        msg.textContent = data.message || `Prompt sent to +${phone}. Enter your M-Pesa PIN.`;
+        msg.textContent = formatPromptSentMessage(phone, currentPrice);
 
         if (data.checkoutRequestId) {
-          pollTransactionStatus(data.checkoutRequestId);
+          pollTransactionStatus(data.checkoutRequestId, phone, currentPrice);
         }
       } catch (err) {
         msg.style.color = "var(--danger)";
         msg.textContent = err && err.message ? err.message : "Unable to send M-Pesa prompt in preview.";
       } finally {
         sendBtn.disabled = false;
-        sendBtn.textContent = "Proceed";
+        sendBtn.textContent = getPayButtonLabel(currentPrice);
       }
     }
 
-    function pollTransactionStatus(checkoutRequestId) {
+    function pollTransactionStatus(checkoutRequestId, phone, amount) {
       const msg = document.getElementById("stkMsg");
       let attempts = 0;
       const maxAttempts = 20;
@@ -1861,18 +1875,18 @@
           if (tx.status === "paid") {
             clearActivePoll();
             closeModal();
-            showToast(`Payment confirmed! Your ${currentPlan} is activating now.`);
+            showToast(`Payment of Ksh ${amount} on ${phone} accepted! Your ${currentPlan} is activating now.`);
           } else if (tx.status === "failed") {
             clearActivePoll();
             if (msg) {
               msg.style.color = "var(--danger)";
-              msg.textContent = tx.resultDesc || "Payment cancelled or failed. Try again.";
+              msg.textContent = tx.resultDesc || `Prompt for Ksh ${amount} on ${phone} was declined or timed out. Please try again.`;
             }
           } else if (attempts >= maxAttempts) {
             clearActivePoll();
             if (msg) {
               msg.style.color = "var(--warning)";
-              msg.textContent = "Still waiting for confirmation. If you entered your PIN, your bundle will activate shortly.";
+              msg.textContent = `${formatPromptSentMessage(phone, amount)} If you already entered your PIN, your bundle will activate shortly.`;
             }
           }
         } catch {
@@ -1882,8 +1896,12 @@
     }
 
     function confirmPayment() {
+      const phoneInput = document.getElementById("stkPhone");
+      const rawPhone = phoneInput ? phoneInput.value.trim() : "";
       closeModal();
-      showToast("Thank you! Your " + (currentPlan || "package") + " activates within 5 minutes. Check your SMS.");
+      const targetText = rawPhone ? ` on ${rawPhone}` : "";
+      const amountText = currentPrice ? ` for Ksh ${currentPrice}` : "";
+      showToast(`Thank you! Once your M-Pesa prompt${amountText}${targetText} is accepted with your PIN, your ${currentPlan || "package"} activates within 5 minutes.`);
     }
 
     document.addEventListener("keydown", (e) => {
